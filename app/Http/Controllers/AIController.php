@@ -10,6 +10,8 @@ use Inertia\Inertia;
 
 class AIController extends Controller
 {
+    private const API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+
     public function chatPage()
     {
         return Inertia::render('AI/Chat');
@@ -33,14 +35,17 @@ class AIController extends Controller
             : "You are CricketAI's general assistant. Help with any topic concisely.";
 
         $response = Http::withHeaders([
-            'x-api-key'         => config('services.anthropic.key'),
-            'anthropic-version' => '2023-06-01',
-            'content-type'      => 'application/json',
-        ])->post('https://api.anthropic.com/v1/messages', [
-            'model'      => config('services.anthropic.model', 'claude-sonnet-4-20250514'),
+            'Authorization' => 'Bearer ' . config('services.openrouter.key'),
+            'Content-Type'  => 'application/json',
+            'HTTP-Referer'  => config('app.url'),
+            'X-Title'       => config('app.name'),
+        ])->post(self::API_URL, [
+            'model'      => config('services.openrouter.model', 'anthropic/claude-3.5-sonnet'),
             'max_tokens' => 1000,
-            'system'     => $systemPrompt,
-            'messages'   => [['role' => 'user', 'content' => $request->message]],
+            'messages'   => [
+                ['role' => 'system', 'content' => $systemPrompt],
+                ['role' => 'user',   'content' => $request->message],
+            ],
         ]);
 
         $text   = '';
@@ -48,8 +53,8 @@ class AIController extends Controller
 
         if ($response->successful()) {
             $data   = $response->json();
-            $text   = $data['content'][0]['text'] ?? '';
-            $tokens = $data['usage']['output_tokens'] ?? 0;
+            $text   = $data['choices'][0]['message']['content'] ?? '';
+            $tokens = $data['usage']['completion_tokens'] ?? 0;
         } else {
             $text = $this->fallbackChatResponse();
         }
@@ -74,14 +79,23 @@ class AIController extends Controller
         };
 
         $response = Http::withHeaders([
-            'x-api-key'         => config('services.anthropic.key'),
-            'anthropic-version' => '2023-06-01',
-            'content-type'      => 'application/json',
-        ])->post('https://api.anthropic.com/v1/messages', [
-            'model'      => config('services.anthropic.model', 'claude-sonnet-4-20250514'),
+            'Authorization' => 'Bearer ' . config('services.openrouter.key'),
+            'Content-Type'  => 'application/json',
+            'HTTP-Referer'  => config('app.url'),
+            'X-Title'       => config('app.name'),
+        ])->post(self::API_URL, [
+            'model'      => config('services.openrouter.model', 'anthropic/claude-3.5-sonnet'),
             'max_tokens' => 1200,
-            'system'     => "You are a creative cricket story writer. Write engaging {$request->style} stories. Format: First line = TITLE only. Blank line. Then story in {$wordCount} words. No markdown.",
-            'messages'   => [['role' => 'user', 'content' => "Write a {$request->style} story about: {$request->prompt}"]],
+            'messages'   => [
+                [
+                    'role'    => 'system',
+                    'content' => "You are a creative cricket story writer. Write engaging {$request->style} stories. Format: First line = TITLE only. Blank line. Then story in {$wordCount} words. No markdown.",
+                ],
+                [
+                    'role'    => 'user',
+                    'content' => "Write a {$request->style} story about: {$request->prompt}",
+                ],
+            ],
         ]);
 
         $text   = '';
@@ -89,8 +103,8 @@ class AIController extends Controller
 
         if ($response->successful()) {
             $data   = $response->json();
-            $text   = $data['content'][0]['text'] ?? '';
-            $tokens = $data['usage']['output_tokens'] ?? 0;
+            $text   = $data['choices'][0]['message']['content'] ?? '';
+            $tokens = $data['usage']['completion_tokens'] ?? 0;
         } else {
             $text = $this->fallbackStory();
         }
@@ -107,12 +121,12 @@ class AIController extends Controller
     private function logUsage(string $type, string $query, int $tokens, Request $request): void
     {
         AIUsageLog::create([
-            'user_id'    => Auth::id(),
-            'ip_address' => $request->ip(),
-            'type'       => $type,
-            'query'      => $query,
-            'tokens_used'=> $tokens,
-            'used_at'    => now(),
+            'user_id'     => Auth::id(),
+            'ip_address'  => $request->ip(),
+            'type'        => $type,
+            'query'       => $query,
+            'tokens_used' => $tokens,
+            'used_at'     => now(),
         ]);
     }
 
